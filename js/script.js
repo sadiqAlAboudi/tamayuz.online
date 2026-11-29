@@ -55,10 +55,26 @@
     });
   }
 
-  // Catalogue Filtering
+  // Catalogue Filtering & Initial 4-Card Shuffle
+  const DEFAULT_VISIBLE_LIMIT = 4;
+  let filterHighlightTimer = null;
+
+  function shuffleProductsGrid() {
+    const grid = $('productsGrid');
+    if (!grid) return;
+    const cards = Array.from(grid.children);
+    for (let i = cards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [cards[i], cards[j]] = [cards[j], cards[i]];
+    }
+    cards.forEach(card => grid.appendChild(card));
+  }
+
   function filterProducts() {
     const query = ($('bookSearch')?.value || '').trim().toLowerCase();
     const cards = document.querySelectorAll('.product-card');
+    const isDefaultView = !query && activeCategory === 'all' && activeGrade === 'all';
+    let matchedCount = 0;
     let visibleCount = 0;
 
     cards.forEach(card => {
@@ -70,7 +86,10 @@
       const matchCategory = activeCategory === 'all' || subject === activeCategory;
       const matchGrade = activeGrade === 'all' || grade === activeGrade;
 
-      const visible = matchQuery && matchCategory && matchGrade;
+      const matches = matchQuery && matchCategory && matchGrade;
+      if (matches) matchedCount++;
+
+      const visible = matches && (!isDefaultView || visibleCount < DEFAULT_VISIBLE_LIMIT);
       card.hidden = !visible;
       card.style.display = visible ? '' : 'none';
       if (visible) visibleCount++;
@@ -78,6 +97,9 @@
 
     const empty = $('emptyState');
     if (empty) empty.hidden = visibleCount > 0;
+
+    const moreWrap = $('catalogueMoreWrap');
+    if (moreWrap) moreWrap.hidden = !(isDefaultView && matchedCount > DEFAULT_VISIBLE_LIMIT);
   }
 
   function setCategory(category) {
@@ -91,10 +113,51 @@
   }
 
   // Booklet Details Modal
-  function renderGallery(images, title) {
+  function setSpecsOverlay(open) {
+    const overlay = $('modalSpecsOverlay');
+    const trigger = $('modalSpecsTrigger');
+    if (!overlay) return;
+    overlay.classList.toggle('open', open);
+    overlay.setAttribute('aria-hidden', String(!open));
+    if (trigger) trigger.setAttribute('aria-expanded', String(open));
+  }
+
+  let gallerySwitchToken = 0;
+
+  function renderGallery(images, title, animate = false) {
     const current = images[galleryIndex] || '';
-    $('modalImage').src = current;
-    $('modalImage').alt = `${title} — صورة ${galleryIndex + 1}`;
+    const mainImg = $('modalImage');
+    const ambientBg = $('modalAmbientBg');
+    const token = ++gallerySwitchToken;
+
+    const applyImage = () => {
+      if (token !== gallerySwitchToken || !mainImg) return;
+      mainImg.src = current;
+      mainImg.alt = `${title} — صورة ${galleryIndex + 1}`;
+      if (ambientBg) ambientBg.src = current;
+      requestAnimationFrame(() => {
+        mainImg.style.transform = '';
+        mainImg.classList.remove('is-switching');
+      });
+    };
+
+    if (animate && mainImg && mainImg.getAttribute('src')) {
+      mainImg.classList.add('is-switching');
+      const preloader = new Image();
+      let swapped = false;
+      const done = () => {
+        if (swapped || token !== gallerySwitchToken) return;
+        swapped = true;
+        applyImage();
+      };
+      preloader.onload = () => setTimeout(done, 150);
+      preloader.onerror = () => setTimeout(done, 150);
+      preloader.src = current;
+      setTimeout(done, 210);
+    } else {
+      applyImage();
+    }
+
     $('galleryCount').textContent = `${String(galleryIndex + 1).padStart(2,'0')} / ${String(images.length || 1).padStart(2,'0')}`;
     
     $('modalThumbs').innerHTML = images.map((src, i) =>
@@ -114,8 +177,6 @@
     try { images = JSON.parse(card.dataset.images || '[]'); } catch {}
 
     const title = card.dataset.title || '';
-    const subject = card.dataset.subject || '';
-    const grade = card.dataset.grade || '';
     const pdfPath = card.dataset.pdf || '';
     const pdfPublic = card.dataset.pdfPublic === 'true';
     const descEl = card.querySelector('.product-card-desc');
@@ -125,13 +186,16 @@
     galleryIndex = 0;
     renderGallery(images, title);
 
-    $('modalTag').textContent = subject;
     $('modalTitle').textContent = title;
-    $('modalDescription').innerHTML = description || '<p>تعرّف على تفاصيل الملزمة واستعرض نماذج من صفحاتها.</p>';
+    const descHtml = description || '<p>تعرّف على تفاصيل الملزمة واستعرض نماذج من صفحاتها.</p>';
+    $('modalDescription').innerHTML = descHtml;
 
-    const gradeLabel = grade ? (grade.startsWith('الصف') ? grade : `الصف ${grade}`) : '';
-    const meta = gradeLabel ? [gradeLabel] : [];
-    $('modalMeta').innerHTML = meta.map(x => `<span>${esc(x)}</span>`).join('');
+    const previewParts = Array.from($('modalDescription').querySelectorAll('li, p'))
+      .map(el => el.textContent.trim())
+      .filter(Boolean);
+    const previewText = previewParts.join(' • ') || $('modalDescription').textContent.trim();
+    if ($('modalSpecsPreview')) $('modalSpecsPreview').textContent = previewText;
+    setSpecsOverlay(false);
 
     const text = encodeURIComponent(`السلام عليكم، أريد الاستفسار عن ${title}`);
     const whatsappBase = $('modalOrder').href.split('?')[0];
@@ -150,6 +214,7 @@
   }
 
   function closeProductModal() {
+    setSpecsOverlay(false);
     $('productModal').classList.remove('open');
     $('productModal').setAttribute('aria-hidden', 'true');
     document.body.style.overflow = '';
@@ -160,7 +225,63 @@
     if (!selectedProduct || !selectedProduct.images.length) return;
     const len = selectedProduct.images.length;
     galleryIndex = (galleryIndex + delta + len) % len;
-    renderGallery(selectedProduct.images, selectedProduct.title);
+    renderGallery(selectedProduct.images, selectedProduct.title, true);
+  }
+
+  function enableGallerySwiping() {
+    const wrap = document.querySelector('.modal-image-wrap');
+    const mainImg = $('modalImage');
+    if (!wrap || !mainImg) return;
+
+    let startX = 0;
+    let startY = 0;
+    let deltaX = 0;
+    let tracking = false;
+    let lockedHorizontal = false;
+
+    wrap.addEventListener('touchstart', (e) => {
+      if (!selectedProduct || selectedProduct.images.length < 2) return;
+      if ($('modalSpecsOverlay')?.classList.contains('open')) return;
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      deltaX = 0;
+      tracking = true;
+      lockedHorizontal = false;
+      mainImg.style.transition = 'none';
+    }, { passive: true });
+
+    wrap.addEventListener('touchmove', (e) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (!lockedHorizontal) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          tracking = false;
+          mainImg.style.transition = '';
+          mainImg.style.transform = '';
+          return;
+        }
+        lockedHorizontal = true;
+      }
+      deltaX = dx;
+      mainImg.style.transform = `translateX(${deltaX * 0.38}px)`;
+    }, { passive: true });
+
+    const finishSwipe = () => {
+      if (!tracking) return;
+      tracking = false;
+      mainImg.style.transition = '';
+      if (lockedHorizontal && Math.abs(deltaX) > 45) {
+        moveGallery(deltaX > 0 ? 1 : -1);
+      } else {
+        mainImg.style.transform = '';
+      }
+    };
+
+    wrap.addEventListener('touchend', finishSwipe, { passive: true });
+    wrap.addEventListener('touchcancel', finishSwipe, { passive: true });
   }
 
   // Reviews Slider
@@ -312,6 +433,14 @@
   });
 
   $('modalClose')?.addEventListener('click', closeProductModal);
+  $('modalSpecsTrigger')?.addEventListener('click', () => {
+    const isOpen = $('modalSpecsOverlay')?.classList.contains('open');
+    setSpecsOverlay(!isOpen);
+  });
+  $('modalSpecsClose')?.addEventListener('click', () => setSpecsOverlay(false));
+  $('modalSpecsOverlay')?.addEventListener('click', (e) => {
+    if (e.target === $('modalSpecsOverlay')) setSpecsOverlay(false);
+  });
   $('productModal')?.addEventListener('click', (e) => {
     if (e.target.hasAttribute('data-close-modal')) closeProductModal();
   });
@@ -321,7 +450,7 @@
     const b = e.target.closest('[data-gallery-index]');
     if (b) {
       galleryIndex = Number(b.dataset.galleryIndex);
-      renderGallery(selectedProduct.images, selectedProduct.title);
+      renderGallery(selectedProduct.images, selectedProduct.title, true);
     }
   });
 
@@ -346,9 +475,28 @@
     reviewsExpanded ? stopReviewTimer() : startReviewTimer();
   });
 
+  $('catalogueMoreBtn')?.addEventListener('click', () => {
+    const filters = $('categoryFilters');
+    if (!filters) return;
+    filters.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    filters.classList.remove('is-highlighted');
+    void filters.offsetWidth;
+    filters.classList.add('is-highlighted');
+    clearTimeout(filterHighlightTimer);
+    filterHighlightTimer = setTimeout(() => filters.classList.remove('is-highlighted'), 2200);
+  });
+
   // Keyboard navigation
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if ($('mainNav')?.classList.contains('open')) {
+      setMobileMenu(false);
+      return;
+    }
+    if ($('modalSpecsOverlay')?.classList.contains('open')) {
+      setSpecsOverlay(false);
+      return;
+    }
     if ($('productModal')?.classList.contains('open')) closeProductModal();
     if ($('reviewReadMoreModal')?.classList.contains('open')) closeReviewFull();
   });
@@ -356,21 +504,59 @@
   // Mobile menu
   const menuToggle = $('menuToggle');
   const mainNav = $('mainNav');
-  menuToggle?.addEventListener('click', () => {
-    const open = mainNav.classList.toggle('open');
-    menuToggle.setAttribute('aria-expanded', String(open));
-  });
+  const menuClose = $('menuClose');
+
+  function setMobileMenu(open) {
+    if (!mainNav) return;
+    mainNav.classList.toggle('open', open);
+    menuToggle?.setAttribute('aria-expanded', String(open));
+    document.body.style.overflow = open ? 'hidden' : '';
+  }
+
+  menuToggle?.addEventListener('click', () => setMobileMenu(!mainNav?.classList.contains('open')));
+  menuClose?.addEventListener('click', () => setMobileMenu(false));
   mainNav?.addEventListener('click', (e) => {
-    if (e.target.closest('a')) {
-      mainNav.classList.remove('open');
-      menuToggle?.setAttribute('aria-expanded', 'false');
-    }
+    if (e.target.closest('a')) setMobileMenu(false);
   });
 
+  // Smooth scroll reveal across sections
+  function initScrollReveal() {
+    const targets = document.querySelectorAll(
+      '.section-heading, .service-card, .showcase-copy, .showcase-mosaic, .product-card, .process-copy, .process-steps .step, .reviews-head, .contact-panel'
+    );
+    if (!targets.length) return;
+
+    targets.forEach((el, idx) => {
+      el.classList.add('reveal-item');
+      if (el.matches('.service-card, .product-card, .process-steps .step')) {
+        el.style.transitionDelay = `${(idx % 3) * 70}ms`;
+      }
+    });
+
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      targets.forEach(el => el.classList.add('is-visible'));
+      return;
+    }
+
+    const observer = new IntersectionObserver((entries, obs) => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-visible');
+        obs.unobserve(entry.target);
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -24px 0px' });
+
+    targets.forEach(el => observer.observe(el));
+  }
+
   // Init
+  enableGallerySwiping();
   if (document.querySelector('.product-card')) {
+    shuffleProductsGrid();
+    filterProducts();
     initProductCardSlides();
   }
+  initScrollReveal();
 
   // Reviews init & events
   const reviewsSection = document.querySelector('.reviews-section');
