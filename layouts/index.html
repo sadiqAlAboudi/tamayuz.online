@@ -207,34 +207,14 @@
       <p>جرّب تغيّر كلمة البحث أو تختار تصنيف ثاني.</p>
       <button class="reset-filters" id="resetFilters" type="button">إظهار كل الملازم</button>
     </aside>
-  </div>
-</section>
 
-<!-- PROCESS SECTION -->
-{{ with .Params.process_heading }}
-<section class="process-section section-pad" id="process">
-  <div class="container process-grid">
-    <div class="process-copy">
-      <small class="section-kicker light-kicker">{{ .kicker }}</small>
-      <h2>{{ .title }}<br><span>{{ .highlight }}</span></h2>
-      <p>{{ .description }}</p>
-      <a class="btn btn-light" href="#contact">ابدأ بالتواصل <span>←</span></a>
+    <div class="catalogue-more-wrap" id="catalogueMoreWrap">
+      <button class="catalogue-more-btn" id="catalogueMoreBtn" type="button">
+        تدور على ملزمتك؟ اختار المادة <span aria-hidden="true">↑</span>
+      </button>
     </div>
-    <ol class="process-steps" id="landingProcess">
-      {{ range $.Params.process }}
-      <li class="step">
-        <span class="step-no">{{ .eyebrow }}</span>
-        <div>
-          <h3>{{ .title }}</h3>
-          <p>{{ .description }}</p>
-        </div>
-      </li>
-      {{ end }}
-    </ol>
-    <div class="process-decoration" aria-hidden="true">✦</div>
   </div>
 </section>
-{{ end }}
 
 <!-- TESTIMONIALS SECTION -->
 {{ $testimonials := where (where site.RegularPages "Section" "testimonials") "Params.is_published" "!=" false }}

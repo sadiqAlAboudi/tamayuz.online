@@ -219,9 +219,15 @@
 .site-footer .footer-main {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: clamp(12px, 2vw, 22px);
   padding-bottom: 24px;
+}
+
+.site-footer .footer-main .footer-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .site-footer .footer-main .footer-brand {
